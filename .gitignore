@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.idea/
+.venv/
+venv/
+.env
+
+# Never commit these to a public repo:
+# - targets.txt lists the watched URLs (use the TARGETS secret instead)
+# - state.json is local run state (CI keeps state in the Actions cache)
+targets.txt
+state.json

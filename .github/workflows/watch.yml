@@ -1,0 +1,63 @@
+# Watches files (from the TARGETS secret) and notifies Discord on changes.
+name: Watch file for changes
+
+on:
+  schedule:
+    # GitHub's MINIMUM scheduled interval is 5 minutes — it ignores anything smaller,
+    # so "*/2" is not possible here; "*/5" is as fast as scheduled Actions go. Runs are
+    # also best-effort and can be delayed under load, so treat this as "about every
+    # 5-15 min", not exact.
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}  # lets you run it manually from the Actions tab
+
+# No write access needed: state is kept in the Actions cache, not committed.
+permissions:
+  contents: read
+
+# If a run is still going when the next schedule fires, don't pile up.
+concurrency:
+  group: watch-file
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Persist state.json across runs WITHOUT committing it (so the public repo never
+      # shows which files are watched). The cache key rotates each run; we restore from
+      # the latest previous cache via restore-keys, then save a fresh one.
+      - name: Restore watch state
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: watch-state-${{ github.run_id }}
+          restore-keys: |
+            watch-state-
+
+      - name: Check the watched files
+        env:
+          # The list of files to watch comes from a SECRET (newline-separated blob URLs),
+          # so this public repo contains no URLs. Edit it with:
+          #   gh secret set TARGETS --repo OWNER/REPO < urls.txt
+          TARGETS: ${{ secrets.TARGETS }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          # The built-in token raises the GitHub API rate limit for the fetches.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python watch.py
+
+      # Save the updated state back to the cache for the next run. always() so state is
+      # saved even if the check step exits non-zero (e.g. one file failed to fetch).
+      - name: Save watch state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: watch-state-${{ github.run_id }}
